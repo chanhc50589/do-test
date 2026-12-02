@@ -6,8 +6,8 @@ export default {
     if (url.pathname === "/start") {
       const inputUrl =
         url.searchParams.get("url") || "https://example.com";
-      const startIdx = Number(url.searchParams.get("start") ?? 0);
-      const endIdx = Number(url.searchParams.get("end") ?? 50);
+      const startIdx = Number(url.searchParams.get("start") ?? 1);
+      const endIdx = Number(url.searchParams.get("end") ?? 2);
 
       return job.fetch("https://crawler/start", {
         method: "POST",
