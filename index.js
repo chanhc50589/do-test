@@ -107,7 +107,7 @@ export class CrawlerCoordinator {
         }),
       );
 
-      return Response.json({ started: true, date: new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } ), { status: 202 } });
+      return Response.json({ started: true, date: new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } ) }, { status: 202 });
     }
 
     if (url.pathname === "/cancel" && request.method === "POST") {
