@@ -1,0 +1,177 @@
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const job = env.CRAWLER.get(env.CRAWLER.idFromName("crawler"));
+
+    if (url.pathname === "/start") {
+      const inputUrl =
+        url.searchParams.get("url") || "https://example.com";
+      const startIdx = Number(url.searchParams.get("start") ?? 0);
+      const endIdx = Number(url.searchParams.get("end") ?? 50);
+
+      return job.fetch("https://crawler/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ inputUrl, startIdx, endIdx }),
+      });
+    }
+
+    if (url.pathname === "/cancel") {
+      const clear = url.searchParams.get("clear") === "1";
+
+      return job.fetch(`https://crawler/cancel?clear=${clear ? "1" : "0"}`, {
+        method: "POST",
+      });
+    }
+
+    return new Response("Not found", { status: 404 });
+  },
+
+  async scheduled(event, env) {
+    const job = env.CRAWLER.get(env.CRAWLER.idFromName("crawler"));
+
+    // Starts the job and returns without waiting for all pages.
+    await job.fetch("https://crawler/start", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        inputUrl: "https://example.com",
+        startIdx: 0,
+        endIdx: 50,
+      }),
+    });
+  },
+};
+
+export class CrawlerCoordinator {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+    this.controller = null;
+    this.running = false;
+    this.clearRequested = false;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/start" && request.method === "POST") {
+      if (this.running) {
+        return Response.json(
+          { error: "A crawl is already running" },
+          { status: 409 },
+        );
+      }
+
+      const params = await request.json();
+      const { inputUrl, startIdx, endIdx } = params;
+
+      if (
+        !Number.isInteger(startIdx) ||
+        !Number.isInteger(endIdx) ||
+        startIdx < 0 ||
+        endIdx < startIdx
+      ) {
+        return Response.json({ error: "Invalid start/end range" }, { status: 400 });
+      }
+
+      let base;
+      try {
+        base = new URL(inputUrl);
+      } catch {
+        return Response.json({ error: "Invalid URL" }, { status: 400 });
+      }
+
+      if (base.protocol !== "https:" || base.hostname !== "example.com") {
+        return Response.json(
+          { error: "Only https://example.com URLs are allowed" },
+          { status: 400 },
+        );
+      }
+
+      this.controller = new AbortController();
+      this.running = true;
+      this.clearRequested = false;
+
+      // Start work without holding the /start response open.
+      this.ctx.waitUntil(
+        this.TaskA({
+          inputUrl: base.origin,
+          startIdx,
+          endIdx,
+          signal: this.controller.signal,
+        }),
+      );
+
+      return Response.json({ started: true }, { status: 202 });
+    }
+
+    if (url.pathname === "/cancel" && request.method === "POST") {
+      const clear = url.searchParams.get("clear") === "1";
+
+      if (clear) {
+        this.clearRequested = true;
+      }
+
+      this.controller?.abort();
+
+      if (clear) {
+        await this.ctx.storage.delete("pages");
+        await this.ctx.storage.delete("status");
+        return new Response(null, { status: 204 });
+      }
+
+      const pages = (await this.ctx.storage.get("pages")) ?? [];
+      return Response.json({ pages, status: this.running ? "cancelling" : "stopped" });
+    }
+
+    return new Response("Not found", { status: 404 });
+  }
+
+  async TaskA({ inputUrl, startIdx, endIdx, cursor, signal }) {
+    const pages = (await this.ctx.storage.get("pages")) ?? [];
+    let pageIndex = cursor == null ? startIdx : Number(cursor);
+
+    try {
+      while (pageIndex < endIdx) {
+        signal.throwIfAborted();
+
+        const response = await fetch(`${inputUrl}/?=${pageIndex}`, { signal });
+        if (!response.ok) {
+          throw new Error(`Page ${pageIndex} failed: HTTP ${response.status}`);
+        }
+
+        const payload = await response.text();
+
+        // Keep each successfully collected page, so /cancel?clear=0 can return it.
+        pages.push([pageIndex, payload.split("<title")[0]]);
+        await this.ctx.storage.put("pages", pages);
+
+        // The wait is also cancelable.
+        await scheduler.wait(10000, { signal });
+
+        pageIndex++;
+      }
+
+      await this.ctx.storage.put("status", "completed");
+      return pages;
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        await this.ctx.storage.put("status", "cancelled");
+      } else {
+        console.error(error?.message ?? error);
+        await this.ctx.storage.put("status", "failed");
+      }
+
+      if (this.clearRequested) {
+        await this.ctx.storage.delete("pages");
+        await this.ctx.storage.delete("status");
+      }
+
+      return pages;
+    } finally {
+      this.running = false;
+      this.controller = null;
+    }
+  }
+}
