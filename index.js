@@ -24,6 +24,10 @@ export default {
       });
     }
 
+if (url.pathname === "/read") {
+  return job.fetch("https://crawler/read");
+}
+
     return new Response("Not found", { status: 404 });
   },
 
@@ -36,8 +40,8 @@ export default {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         inputUrl: "https://example.com",
-        startIdx: 0,
-        endIdx: 50,
+        startIdx: 1,
+        endIdx: 2,
       }),
     });
   },
@@ -103,7 +107,7 @@ export class CrawlerCoordinator {
         }),
       );
 
-      return Response.json({ started: true }, { status: 202 });
+      return Response.json({ started: true, date: new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } ), { status: 202 } });
     }
 
     if (url.pathname === "/cancel" && request.method === "POST") {
@@ -122,8 +126,15 @@ export class CrawlerCoordinator {
       }
 
       const pages = (await this.ctx.storage.get("pages")) ?? [];
-      return Response.json({ pages, status: this.running ? "cancelling" : "stopped" });
+      return Response.json({ status: this.running ? "cancelling" : "stopped", pages });
     }
+
+if (url.pathname === "/read") {
+  const status = (await this.ctx.storage.get("status")) ?? "not started";
+  const pages = (await this.ctx.storage.get("pages")) ?? [];
+
+  return Response.json({ status, pages });
+}
 
     return new Response("Not found", { status: 404 });
   }
@@ -144,7 +155,8 @@ export class CrawlerCoordinator {
         const payload = await response.text();
 
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
-        pages.push([pageIndex, payload.split("<title")[0]]);
+	const date = new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } );
+        pages.push([pageIndex, date, payload.split("<meta")[0]]);
         await this.ctx.storage.put("pages", pages);
 
         // The wait is also cancelable.
