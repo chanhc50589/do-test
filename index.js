@@ -171,7 +171,7 @@ if (url.pathname === "/read") {
       while (pageIndex < endIdx) {
         signal.throwIfAborted();
 
-        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex, { signal });
+        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex);
 
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
 	const date = new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } );
