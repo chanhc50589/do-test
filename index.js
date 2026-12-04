@@ -1,15 +1,24 @@
 export default {
   async fetch(request, env) {
+    let setting;
+    try{
+		setting = await env.CONSOLE.getSetting("do-test");
+    catch(e){
+		console.error(`getSetting: ${e.message}`);
+    }
+    if(!setting) return new Response("Invalid setting", { status: 404 });
+
     const url = new URL(request.url);
     const job = env.CRAWLER.get(env.CRAWLER.idFromName("crawler"));
 
-    if (url.pathname === "/start") {
-      const inputUrl =
-        url.searchParams.get("url") || "https://example.com";
+    if (url.pathname === "/run") {
+      if(!setting.enableRun) return new Response("/run is not available", { status: 404 });
+
+      const inputUrl = url.searchParams.get("url") || "https://example.com";
       const startIdx = Number(url.searchParams.get("start") ?? 1);
       const endIdx = Number(url.searchParams.get("end") ?? 2);
 
-      return job.fetch("https://crawler/start", {
+      return job.fetch("https://crawler/run", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ inputUrl, startIdx, endIdx }),
@@ -17,6 +26,8 @@ export default {
     }
 
     if (url.pathname === "/cancel") {
+      if(!setting.enableCancel) return new Response("/cancel is not available", { status: 404 });
+
       const clear = url.searchParams.get("clear") === "1";
 
       return job.fetch(`https://crawler/cancel?clear=${clear ? "1" : "0"}`, {
@@ -24,18 +35,28 @@ export default {
       });
     }
 
-if (url.pathname === "/read") {
-  return job.fetch("https://crawler/read");
-}
+    if (url.pathname === "/read") {
+      if(!setting.enableRead) return new Response("/read is not available", { status: 404 });
+      return job.fetch("https://crawler/read");
+    }
 
     return new Response("Not found", { status: 404 });
   },
 
   async scheduled(event, env) {
+    let setting;
+    try{
+		setting = await env.CONSOLE.getSetting("do-test");
+    catch(e){
+		console.error(`cron getSetting: ${e.message}`);
+    }
+    if(!setting){ console.error("cron: Invalid setting"); return; }
+    if(!setting.enableRun){ console.error("cron: /run is not available"); return; }
+
     const job = env.CRAWLER.get(env.CRAWLER.idFromName("crawler"));
 
     // Starts the job and returns without waiting for all pages.
-    await job.fetch("https://crawler/start", {
+    await job.fetch("https://crawler/run", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -59,7 +80,7 @@ export class CrawlerCoordinator {
   async fetch(request) {
     const url = new URL(request.url);
 
-    if (url.pathname === "/start" && request.method === "POST") {
+    if (url.pathname === "/run" && request.method === "POST") {
       if (this.running) {
         return Response.json(
           { error: "A crawl is already running" },
@@ -97,7 +118,7 @@ export class CrawlerCoordinator {
       this.running = true;
       this.clearRequested = false;
 
-      // Start work without holding the /start response open.
+      // Start work without holding the /run response open.
       this.ctx.waitUntil(
         this.TaskA({
           inputUrl: base.origin,
@@ -107,7 +128,9 @@ export class CrawlerCoordinator {
         }),
       );
 
-      return Response.json({ started: true, date: new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } ) }, { status: 202 });
+      const date = new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } );
+      await this.ctx.storage.put("status", `started at ${date}`);
+      return Response.json({ started: true, date: date }, { status: 202 });
     }
 
     if (url.pathname === "/cancel" && request.method === "POST") {
@@ -125,8 +148,7 @@ export class CrawlerCoordinator {
         return new Response(null, { status: 204 });
       }
 
-      const pages = (await this.ctx.storage.get("pages")) ?? [];
-      return Response.json({ status: this.running ? "cancelling" : "stopped", pages });
+      return Response.json({ status: this.running ? "cancelling" : "stopped" });
     }
 
 if (url.pathname === "/read") {
