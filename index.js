@@ -171,16 +171,11 @@ if (url.pathname === "/read") {
       while (pageIndex < endIdx) {
         signal.throwIfAborted();
 
-        const response = await fetch(`${inputUrl}/?=${pageIndex}`, { signal });
-        if (!response.ok) {
-          throw new Error(`Page ${pageIndex} failed: HTTP ${response.status}`);
-        }
-
-        const payload = await response.text();
+        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex, { signal });
 
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
 	const date = new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } );
-        pages.push([pageIndex, date, payload.split("<meta")[0]]);
+        pages.push([ pageIndex, date, payload ]);
         await this.ctx.storage.put("pages", pages);
 
         // The wait is also cancelable.
