@@ -173,6 +173,8 @@ if (url.pathname === "/read") {
 
         const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex);
 
+        signal.throwIfAborted(); // stops here if cancellation happened during the RPC
+
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
 	const date = new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } );
         pages.push([ pageIndex, date, payload ]);
