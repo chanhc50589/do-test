@@ -3,6 +3,7 @@ export default {
     let setting;
     try{
 		setting = await env.CONSOLE.getSetting("do-test");
+	}
     catch(e){
 		console.error(`getSetting: ${e.message}`);
     }
@@ -47,6 +48,7 @@ export default {
     let setting;
     try{
 		setting = await env.CONSOLE.getSetting("do-test");
+	}
     catch(e){
 		console.error(`cron getSetting: ${e.message}`);
     }
