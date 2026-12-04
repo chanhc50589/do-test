@@ -4,7 +4,7 @@
   "main": "index.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "observability": {
     "enabled": true,
@@ -37,6 +37,13 @@
         "service": "console",
         "environment": "production",
         "entrypoint": "ConsoleService"
+      },
+      {
+        "name": "INTERNAL_SVC1",
+        "type": "service",
+        "service": "internal-service1",
+        "environment": "production",
+        "entrypoint": "Internal_Service1"
       }
     ]
   }
