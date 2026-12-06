@@ -1,12 +1,10 @@
+const DEFAULT_WAIT_MS = 10_000;
+
 export default {
   async fetch(request, env) {
     let setting;
-    try{
-		setting = await env.CONSOLE.getSetting("do-test");
-	}
-    catch(e){
-		console.error(`getSetting: ${e.message}`);
-    }
+    try{ setting = await env.CONSOLE.getSetting("do-test"); }
+    catch(e){ console.error(`getSetting: ${e.message}`); }
     if(!setting) return new Response("Invalid setting", { status: 404 });
 
     const url = new URL(request.url);
@@ -18,11 +16,12 @@ export default {
       const inputUrl = url.searchParams.get("url") || "https://example.com";
       const startIdx = Number(url.searchParams.get("start") ?? 1);
       const endIdx = Number(url.searchParams.get("end") ?? 2);
+      const inputDateRange = Number(url.searchParams.get("range") ?? 1);
 
       return job.fetch("https://crawler/run", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ inputUrl, startIdx, endIdx }),
+        body: JSON.stringify({ inputUrl, startIdx, endIdx, inputDateRange }),
       });
     }
 
@@ -46,12 +45,8 @@ export default {
 
   async scheduled(event, env) {
     let setting;
-    try{
-		setting = await env.CONSOLE.getSetting("do-test");
-	}
-    catch(e){
-		console.error(`cron getSetting: ${e.message}`);
-    }
+    try{ setting = await env.CONSOLE.getSetting("do-test"); }
+    catch(e){ console.error(`cron getSetting: ${e.message}`); }
     if(!setting){ console.error("cron: Invalid setting"); return; }
     if(!setting.enableRun){ console.error("cron: /run is not available"); return; }
 
@@ -65,6 +60,7 @@ export default {
         inputUrl: "https://example.com",
         startIdx: 1,
         endIdx: 2,
+	inputDateRange: 1
       }),
     });
   },
@@ -91,15 +87,17 @@ export class CrawlerCoordinator {
       }
 
       const params = await request.json();
-      const { inputUrl, startIdx, endIdx } = params;
+      const { inputUrl, startIdx, endIdx, inputDateRange } = params;
 
       if (
         !Number.isInteger(startIdx) ||
         !Number.isInteger(endIdx) ||
         startIdx < 0 ||
-        endIdx < startIdx
+        endIdx < startIdx ||
+        inputDateRange <= 0 ||
+        inputDateRange > 31
       ) {
-        return Response.json({ error: "Invalid start/end range" }, { status: 400 });
+        return Response.json({ error: "Invalid range" }, { status: 400 });
       }
 
       let base;
@@ -126,6 +124,7 @@ export class CrawlerCoordinator {
           inputUrl: base.origin,
           startIdx,
           endIdx,
+          inputDateRange,
           signal: this.controller.signal,
         }),
       );
@@ -163,37 +162,50 @@ if (url.pathname === "/read") {
     return new Response("Not found", { status: 404 });
   }
 
-  async TaskA({ inputUrl, startIdx, endIdx, cursor, signal }) {
+  async TaskA({ inputUrl, startIdx, endIdx, inputDateRange, cursor, signal }) {
+    const apiToken = await this.env.INTERNAL_SVC1.returnApiToken();
+    if(!apiToken){ console.error(`!api Token`); throw new TypeError("!api Token"); }
+
     const pages = (await this.ctx.storage.get("pages")) ?? [];
     let pageIndex = cursor == null ? startIdx : Number(cursor);
+
+    let targetDate = null;
+    let currHKT = new Date(new Date().getTime({ timeZone: "Asia/Hong_Kong" }));
+    if(inputDateRange) targetDate = currHKT.setHours(-24 * inputDateRange);
 
     try {
       while (pageIndex < endIdx) {
         signal.throwIfAborted();
 
-        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex);
+        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex, targetDate, inputDateRange, apiToken);
 
         signal.throwIfAborted(); // stops here if cancellation happened during the RPC
 
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
-	const date = new Date().toLocaleString('en-HK', { timeZone: 'Asia/Hong_Kong' } );
-        pages.push([ pageIndex, date, payload ]);
-        await this.ctx.storage.put("pages", pages);
+	currHKT = new Date(new Date().getTime({ timeZone: "Asia/Hong_Kong" }));
+	const date = currHKT.toLocaleString('en-HK');
+	if(payload.error) console.error(`page error: ${pageIndex}`)
+
+	if(payload.data){
+		pages.push([ pageIndex, date, payload.data ]);
+		await this.ctx.storage.put("pages", pages);
+	}
+	if(payload.status === 'end') break;
 
         // The wait is also cancelable.
-        await scheduler.wait(10000, { signal });
+        await scheduler.wait(DEFAULT_WAIT_MS, { signal });
 
         pageIndex++;
       }
 
-      await this.ctx.storage.put("status", "completed");
+      await this.ctx.storage.put("status", `completed with page: ${page}`);
       return pages;
     } catch (error) {
       if (error?.name === "AbortError") {
         await this.ctx.storage.put("status", "cancelled");
       } else {
         console.error(error?.message ?? error);
-        await this.ctx.storage.put("status", "failed");
+        await this.ctx.storage.put("status", `failed: ${error.message}`);
       }
 
       if (this.clearRequested) {
