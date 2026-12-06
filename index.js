@@ -149,7 +149,7 @@ export class CrawlerCoordinator {
 
       const date = new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } );
       await this.ctx.storage.put("status", `cancelled at ${date}`);
-      await this.ctx.storage.delete("service_status", `cancelled at ${date}`);
+      await this.ctx.storage.put("service_status", `cancelled at ${date}`);
 
       if (clear) {
         await this.ctx.storage.delete("pages");
