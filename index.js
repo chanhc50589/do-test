@@ -147,13 +147,16 @@ export class CrawlerCoordinator {
 
       this.controller?.abort();
 
+      const date = new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } );
+      await this.ctx.storage.put("status", `cancelled at ${date}`);
+      await this.ctx.storage.delete("service_status", `cancelled at ${date}`);
+
       if (clear) {
         await this.ctx.storage.delete("pages");
-        await this.ctx.storage.delete("status");
         return new Response(null, { status: 204 });
       }
 
-      return Response.json({ status: this.running ? "cancelling" : "stopped" });
+      return Response.json({ status: this.running ? "cancelling" : "job done already" });
     }
 
 if (url.pathname === "/read") {
@@ -174,16 +177,17 @@ if (url.pathname === "/status") {
   }
 
   async TaskA({ inputUrl, startIdx, endIdx, inputDateRange, cursor, signal }) {
+console.log(`debug 1`)
     const apiToken = await this.env.INTERNAL_SVC1.returnApiToken();
     if(!apiToken){ console.error(`!api Token`); throw new TypeError("!api Token"); }
-
+console.log(`debug 2`)
     const pages = (await this.ctx.storage.get("pages")) ?? [];
     let pageIndex = cursor == null ? startIdx : Number(cursor);
-
+console.log(`debug 3`)
     let targetDate = null;
     let currHKT = new Date(new Date().getTime({ timeZone: "Asia/Hong_Kong" }));
     if(inputDateRange) targetDate = currHKT.setHours(-24 * inputDateRange);
-
+console.log(`debug 4`)
     try {
       while (pageIndex < endIdx) {
         signal.throwIfAborted();
@@ -191,27 +195,27 @@ if (url.pathname === "/status") {
         const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex, targetDate, inputDateRange, apiToken);
 
         signal.throwIfAborted(); // stops here if cancellation happened during the RPC
-
+console.log(`debug 5`)
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
 	currHKT = new Date(new Date().getTime({ timeZone: "Asia/Hong_Kong" }));
 	const date = currHKT.toLocaleString('en-HK');
 
 	const service_status = { page: pageIndex, service_status: payload.status, lastUpdate: date };
 	await this.ctx.storage.put("service_status", service_status);
-
+console.log(`debug 6`)
 	if(payload.error) console.error(`page error: ${pageIndex}`)
 	if(payload.data){
 		pages.push([ pageIndex, date, payload.data ]);
 		await this.ctx.storage.put("pages", pages);
 	}
 	if(payload.status === 'end') break;
-
+console.log(`debug 7`)
         // The wait is also cancelable.
         await scheduler.wait(DEFAULT_WAIT_MS, { signal });
 
         pageIndex++;
       }
-
+console.log(`debug 8`)
       await this.ctx.storage.put("status", `completed with page: ${pageIndex}`);
       return pages;
     } catch (error) {
