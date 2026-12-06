@@ -40,7 +40,7 @@ export default {
       return job.fetch("https://crawler/read");
     }
 
-    if (url.pathname === "/status) {
+    if (url.pathname === "/status") {
       return job.fetch("https://crawler/status");
     }
 
@@ -212,7 +212,7 @@ if (url.pathname === "/status") {
         pageIndex++;
       }
 
-      await this.ctx.storage.put("status", `completed with page: ${page}`);
+      await this.ctx.storage.put("status", `completed with page: ${pageIndex}`);
       return pages;
     } catch (error) {
       if (error?.name === "AbortError") {
