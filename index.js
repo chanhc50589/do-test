@@ -40,6 +40,10 @@ export default {
       return job.fetch("https://crawler/read");
     }
 
+    if (url.pathname === "/status) {
+      return job.fetch("https://crawler/status");
+    }
+
     return new Response("Not found", { status: 404 });
   },
 
@@ -159,6 +163,13 @@ if (url.pathname === "/read") {
   return Response.json({ status, pages });
 }
 
+if (url.pathname === "/status") {
+  const status = (await this.ctx.storage.get("status")) ?? "not started";
+  const service_status = (await this.ctx.storage.get("service_status")) ?? "not started";
+
+  return Response.json({ status, service_status });
+}
+
     return new Response("Not found", { status: 404 });
   }
 
@@ -184,8 +195,11 @@ if (url.pathname === "/read") {
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
 	currHKT = new Date(new Date().getTime({ timeZone: "Asia/Hong_Kong" }));
 	const date = currHKT.toLocaleString('en-HK');
-	if(payload.error) console.error(`page error: ${pageIndex}`)
 
+	const service_status = { page: pageIndex, service_status: payload.status, lastUpdate: date };
+	await this.ctx.storage.put("service_status", service_status);
+
+	if(payload.error) console.error(`page error: ${pageIndex}`)
 	if(payload.data){
 		pages.push([ pageIndex, date, payload.data ]);
 		await this.ctx.storage.put("pages", pages);
@@ -211,6 +225,7 @@ if (url.pathname === "/read") {
       if (this.clearRequested) {
         await this.ctx.storage.delete("pages");
         await this.ctx.storage.delete("status");
+        await this.ctx.storage.delete("service_status");
       }
 
       return pages;
