@@ -44,6 +44,10 @@ export default {
       return job.fetch("https://crawler/status");
     }
 
+    if (url.pathname === "/ok") {
+      return job.fetch("https://crawler/ok");
+    }
+
     return new Response("Not found", { status: 404 });
   },
 
@@ -53,6 +57,10 @@ export default {
     catch(e){ console.error(`cron getSetting: ${e.message}`); }
     if(!setting){ console.error("cron: Invalid setting"); return; }
     if(!setting.enableRun){ console.error("cron: /run is not available"); return; }
+    if(!setting.enableProtection){
+	const date = new Date().toLocaleString("en-US", { timeZone: "Asia/Hong_Kong" } );
+	if(!date.match(/0:00:00 AM$/i)){ console.error('cron-protection. turn it off to continue.'); return; }
+    }
 
     const job = env.CRAWLER.get(env.CRAWLER.idFromName("crawler"));
 
@@ -133,7 +141,7 @@ export class CrawlerCoordinator {
         }),
       );
 
-      const date = new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } );
+      const date = new Date().toLocaleString("en-US", { timeZone: "Asia/Hong_Kong" } );
       await this.ctx.storage.put("status", `started at ${date}`);
       return Response.json({ started: true, date: date }, { status: 202 });
     }
@@ -147,7 +155,7 @@ export class CrawlerCoordinator {
 
       this.controller?.abort();
 
-      const date = new Date().toLocaleString("en-HK", { timeZone: "Asia/Hong_Kong" } );
+      const date = new Date().toLocaleString("en-US", { timeZone: "Asia/Hong_Kong" } );
       await this.ctx.storage.put("status", `cancelled at ${date}`);
       await this.ctx.storage.put("service_status", `cancelled at ${date}`);
 
@@ -159,19 +167,25 @@ export class CrawlerCoordinator {
       return Response.json({ status: this.running ? "cancelling" : "job done already" });
     }
 
-if (url.pathname === "/read") {
-  const status = (await this.ctx.storage.get("status")) ?? "not started";
-  const pages = (await this.ctx.storage.get("pages")) ?? [];
+    if (url.pathname === "/read") {
+	  const status = (await this.ctx.storage.get("status")) ?? "not started";
+	  const pages = (await this.ctx.storage.get("pages")) ?? [];
 
-  return Response.json({ status, pages });
-}
+	  return Response.json({ status, pages });
+    }
 
-if (url.pathname === "/status") {
-  const status = (await this.ctx.storage.get("status")) ?? "not started";
-  const service_status = (await this.ctx.storage.get("service_status")) ?? "not started";
+    if (url.pathname === "/status") {
+	  const status = (await this.ctx.storage.get("status")) ?? "not started";
+	  const service_status = (await this.ctx.storage.get("service_status")) ?? "not started";
 
-  return Response.json({ status, service_status });
-}
+	  return Response.json({ status, service_status });
+    }
+
+    if (url.pathname === "/ok") {
+	  const available = await this.env.INTERNAL_SVC1.isAvailable();
+	  if(!available) return new Repsonse(`internal service error`);
+	  return Response.json(available);
+    }
 
     return new Response("Not found", { status: 404 });
   }
@@ -192,13 +206,13 @@ console.log(`debug 4`)
       while (pageIndex < endIdx) {
         signal.throwIfAborted();
 
-        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex, targetDate, inputDateRange, apiToken);
+        const payload = await this.env.INTERNAL_SVC1.runService(inputUrl, pageIndex, targetDate, inputDateRange);
 
         signal.throwIfAborted(); // stops here if cancellation happened during the RPC
 console.log(`debug 5`)
         // Keep each successfully collected page, so /cancel?clear=0 can return it.
 	currHKT = new Date(new Date().getTime({ timeZone: "Asia/Hong_Kong" }));
-	const date = currHKT.toLocaleString('en-HK');
+	const date = currHKT.toLocaleString('en-US');
 
 	const service_status = { page: pageIndex, service_status: payload.status, lastUpdate: date };
 	await this.ctx.storage.put("service_status", service_status);
